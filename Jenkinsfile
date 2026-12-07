@@ -8,6 +8,12 @@ pipeline {
         disableConcurrentBuilds()
     }
 
+    environment {
+        DOCKERHUB_USERNAME = 'bhagyaranaweera'
+        BACKEND_IMAGE = 'bhagyaranaweera/habit-tracker-backend'
+        FRONTEND_IMAGE = 'bhagyaranaweera/habit-tracker-frontend'
+    }
+
     stages {
 
         stage('Checkout') {
@@ -26,7 +32,7 @@ pipeline {
                         -v "$WORKSPACE/backend:/app:ro" \
                         -w /app \
                         node:20-alpine \
-                        sh -c 'find . -type f -name "*.js" -not -path "*/node_modules/*" -exec node --check {} \\;'
+                        sh -c 'find . -type f -name "*.js" -not -path "*/node_modules/*" -exec sh -c '\''for file do node --check "$file" || exit 1; done'\'' sh {} +'
                 '''
             }
         }
@@ -34,25 +40,85 @@ pipeline {
         stage('Docker Image Build') {
             steps {
                 sh '''
-                    echo "Building Habit Tracker Docker images..."
+                    echo "Building Habit Tracker images..."
 
-                    docker compose build frontend backend
+                    docker compose -p habit-tracker-ci build frontend backend
+
+                    docker image inspect habit-tracker-ci-backend:latest
+                    docker image inspect habit-tracker-ci-frontend:latest
                 '''
+            }
+        }
+
+        stage('Docker Hub Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USER',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        set +x
+
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+
+                        trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        echo "Logging in to Docker Hub..."
+
+                        printf '%s' "$DOCKERHUB_TOKEN" | \
+                            docker login \
+                            --username "$DOCKERHUB_USER" \
+                            --password-stdin
+
+                        echo "Tagging backend image..."
+
+                        docker tag habit-tracker-ci-backend:latest \
+                            "$BACKEND_IMAGE:$BUILD_NUMBER"
+
+                        docker tag habit-tracker-ci-backend:latest \
+                            "$BACKEND_IMAGE:latest"
+
+                        echo "Tagging frontend image..."
+
+                        docker tag habit-tracker-ci-frontend:latest \
+                            "$FRONTEND_IMAGE:$BUILD_NUMBER"
+
+                        docker tag habit-tracker-ci-frontend:latest \
+                            "$FRONTEND_IMAGE:latest"
+
+                        echo "Pushing backend images..."
+
+                        docker push "$BACKEND_IMAGE:$BUILD_NUMBER"
+                        docker push "$BACKEND_IMAGE:latest"
+
+                        echo "Pushing frontend images..."
+
+                        docker push "$FRONTEND_IMAGE:$BUILD_NUMBER"
+                        docker push "$FRONTEND_IMAGE:latest"
+
+                        echo "Docker Hub publishing completed!"
+                    '''
+                }
             }
         }
     }
 
     post {
         success {
-            echo 'Habit Tracker CI pipeline completed successfully!'
+            echo 'Habit Tracker CI and Docker Hub publishing completed successfully!'
         }
 
         failure {
-            echo 'Habit Tracker CI pipeline failed. Check the logs.'
+            echo 'Pipeline failed. Check Jenkins console output.'
         }
 
         always {
-            echo 'CI pipeline execution finished.'
+            echo 'Pipeline execution finished.'
         }
     }
 }
