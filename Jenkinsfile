@@ -84,6 +84,7 @@ pipeline {
 
                         DOCKER_CONFIG=$(mktemp -d)
                         export DOCKER_CONFIG
+                        export DOCKER_HOST=unix:///run/user/1001/docker.sock
 
                         trap 'docker logout >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
 
