@@ -23,7 +23,7 @@ pipeline {
             }
         }
 
-        stage('Backend Validation') {
+    stage('Backend Validation') {
             steps {
                 sh '''
                     echo "Validating backend JavaScript..."
@@ -32,7 +32,26 @@ pipeline {
                         -v "$WORKSPACE/backend:/app:ro" \
                         -w /app \
                         node:20-alpine \
-                        sh -c 'find . -type f -name "*.js" -not -path "*/node_modules/*" -exec sh -c '\''for file do node --check "$file" || exit 1; done'\'' sh {} +'
+                        node -e '
+                            const fs = require("fs");
+                            const path = require("path");
+                            const { execFileSync } = require("child_process");
+
+                            function check(dir) {
+                                for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+                                    const full = path.join(dir, entry.name);
+
+                                    if (entry.isDirectory()) {
+                                        if (entry.name !== "node_modules") check(full);
+                                    } else if (entry.isFile() && entry.name.endsWith(".js")) {
+                                        console.log("Checking: " + full);
+                                        execFileSync("node", ["--check", full], { stdio: "inherit" });
+                                    }
+                                }
+                            }
+
+                            check(".");
+                        '
                 '''
             }
         }
